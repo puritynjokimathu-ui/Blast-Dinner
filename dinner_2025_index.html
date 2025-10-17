@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Dinner 2025 — Photo Poster</title>
+  <style>
+    :root{font-family:Inter, system-ui, Arial, sans-serif}
+    body{display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f3f4f6}
+    .wrap{width:360px;max-width:95vw}
+    .poster-preview{position:relative;width:360px;height:480px;border-radius:12px;overflow:hidden;box-shadow:0 8px 30px rgba(2,6,23,.12);background:linear-gradient(180deg,#fff 0%,#fff 100%)}
+    .poster-bg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;padding:28px;box-sizing:border-box}
+    .title{font-size:24px;font-weight:700;letter-spacing:0.6px;color:#111;margin-top:12px;text-align:center}
+    .subtitle{font-size:14px;color:#444;margin-top:8px;text-align:center}
+    /* circular frame position: center-top area */
+    .frame-dot{position:absolute;left:50%;transform:translateX(-50%);top:70px;width:200px;height:200px;border-radius:50%;border:6px dashed rgba(0,0,0,.12);display:flex;align-items:center;justify-content:center;pointer-events:none}
+    .frame-text{position:absolute;left:50%;transform:translateX(-50%);top:280px;font-size:12px;color:#666}
+    .controls{margin-top:12px;display:flex;gap:8px;align-items:center}
+    .btn{padding:8px 12px;border-radius:8px;border:0;background:#111;color:#fff;font-weight:600;cursor:pointer}
+    .btn.alt{background:#efefef;color:#111}
+    input[type=file]{display:none}
+    .hint{font-size:12px;color:#555;margin-top:8px}
+    .small{font-size:12px;color:#666;margin-top:6px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="poster-preview" id="posterPreview">
+      <div class="poster-bg" id="posterBg">
+        <!-- simple background design; edit in the HTML or replace with an image via CSS -->
+        <div style="width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:34px;box-sizing:border-box;background:linear-gradient(180deg,#fff8ea,#fff);">
+          <div style="font-weight:800;font-size:18px;color:#b02e2e">DINNER NIGHT</div>
+          <div class="title">I'll be going to Dinner 2025</div>
+          <div class="subtitle">Monochrome Dress • 10 December 2025</div>
+        </div>
+      </div>
+      <div class="frame-dot"></div>
+      <div class="frame-text">Drop/Upload your photo here</div>
+    </div>
+
+    <div class="controls">
+      <label class="btn alt" for="fileInput">Upload Photo</label>
+      <input id="fileInput" type="file" accept="image/*">
+      <button class="btn" id="downloadBtn">Download Poster</button>
+      <button class="btn alt" id="resetBtn">Reset</button>
+    </div>
+
+    <div class="hint">Tip: Use a vertical/portrait headshot for best results. Works on phone and desktop.</div>
+    <div class="small">If you want a different background or text, edit the <code>index.html</code> file and replace the poster markup or styles.</div>
+  </div>
+
+  <canvas id="workCanvas" width="720" height="960" style="display:none"></canvas>
+
+  <script>
+    /* Simple client-side poster composer
+       - Draws a background (the current HTML poster design) to canvas
+       - Draws the user's uploaded image into a circular mask at the specified location
+       - Triggers download
+
+       Notes: You can edit frameX/Y/size to move/resize the photo area (in canvas pixels)
+    */
+
+    const fileInput = document.getElementById('fileInput');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const posterPreview = document.getElementById('posterPreview');
+    const posterBg = document.getElementById('posterBg');
+    const canvas = document.getElementById('workCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // Canvas output size (2x of preview for better quality)
+    const outW = canvas.width; // 720
+    const outH = canvas.height; // 960
+
+    // Photo frame position & size in canvas coordinates (editable)
+    const frame = {
+      x: outW/2, // center x
+      y: 180,    // top area y
+      r: 200     // radius
+    };
+
+    let userImg = null; // Image object
+    let userImgDataURL = null;
+
+    fileInput.addEventListener('change', async (e) => {
+      const f = e.target.files[0];
+      if(!f) return;
+      const url = URL.createObjectURL(f);
+      await loadUserImage(url);
+      URL.revokeObjectURL(url);
+    });
+
+    // Drag & drop support on the poster preview
+    ;(function enableDragDrop(){
+      const el = posterPreview;
+      el.addEventListener('dragover', (e)=>{e.preventDefault(); el.style.opacity=0.9});
+      el.addEventListener('dragleave', (e)=>{el.style.opacity=1});
+      el.addEventListener('drop', async (e)=>{
+        e.preventDefault(); el.style.opacity=1;
+        const f = e.dataTransfer.files && e.dataTransfer.files[0];
+        if(!f) return;
+        const url = URL.createObjectURL(f);
+        await loadUserImage(url);
+        URL.revokeObjectURL(url);
+      });
+    })();
+
+    function loadUserImage(url){
+      return new Promise((resolve,reject)=>{
+        const img = new Image();
+        img.onload = ()=>{
+          userImg = img;
+          // show preview by inserting into posterPreview as a background image behind the dashed frame
+          updatePreviewWithUserImage(img);
+          resolve();
+        };
+        img.onerror = reject;
+        img.src = url;
+      });
+    }
+
+    function updatePreviewWithUserImage(img){
+      // set the poster background element to show the user's photo positioned inside the circle using CSS
+      // We'll create a temporary element for visual preview, not used for final render
+      posterBg.style.background = `linear-gradient(180deg,#fff8ea,#fff)`;
+      // Create dataURL of the user's image fitted into a circle and set as an absolutely positioned element
+      let previewEl = document.getElementById('userPreview');
+      if(!previewEl){
+        previewEl = document.createElement('div');
+        previewEl.id = 'userPreview';
+        previewEl.style.position = 'absolute';
+        previewEl.style.left = '50%';
+        previewEl.style.top = '70px';
+        previewEl.style.transform = 'translateX(-50%)';
+        previewEl.style.width = '200px';
+        previewEl.style.height = '200px';
+        previewEl.style.borderRadius = '50%';
+        previewEl.style.overflow = 'hidden';
+        previewEl.style.boxShadow = '0 6px 18px rgba(2,6,23,.12)';
+        posterPreview.appendChild(previewEl);
+      }
+      // fit image cover-style
+      const cvs = document.createElement('canvas');
+      const cw = 400, ch = 400;
+      cvs.width = cw; cvs.height = ch;
+      const cctx = cvs.getContext('2d');
+      // draw cover scaled image
+      const ratio = Math.max(cw/img.width, ch/img.height);
+      const w = img.width * ratio; const h = img.height * ratio;
+      const sx = (cw - w)/2; const sy = (ch - h)/2;
+      cctx.drawImage(img, sx, sy, w, h);
+      // clip to circle
+      const circ = document.createElement('canvas'); circ.width=200; circ.height=200; const cc=circ.getContext('2d');
+      cc.beginPath(); cc.arc(100,100,100,0,Math.PI*2); cc.closePath(); cc.clip();
+      cc.drawImage(cvs,0,0,200,200);
+      previewEl.style.backgroundImage = `url(${circ.toDataURL('image/png')})`;
+      previewEl.style.backgroundSize = 'cover';
+    }
+
+    function drawPosterToCanvas(){
+      // Clear
+      ctx.clearRect(0,0,outW,outH);
+
+      // 1) draw background (simple design - replicate the HTML design)
+      // You can replace this with an image by loading it and drawing it as below
+      // gradient background
+      const g = ctx.createLinearGradient(0,0,0,outH);
+      g.addColorStop(0,'#fff8ea'); g.addColorStop(1,'#fff');
+      ctx.fillStyle = g; ctx.fillRect(0,0,outW,outH);
+
+      // header text
+      ctx.fillStyle = '#b02e2e'; ctx.font = 'bold 36px sans-serif'; ctx.textAlign='center';
+      ctx.fillText('DINNER NIGHT', outW/2, 70);
+
+      // main title
+      ctx.fillStyle = '#111'; ctx.font = 'bold 44px sans-serif'; ctx.fillText("I'll be going to Dinner 2025", outW/2, 140);
+
+      // subtitle
+      ctx.fillStyle = '#444'; ctx.font = '20px sans-serif'; ctx.fillText('Monochrome Dress • 10 December 2025', outW/2, 180);
+
+      // 2) draw user image into circular mask if present
+      if(userImg){
+        // create offscreen canvas to draw user image cover-style
+        const tmp = document.createElement('canvas');
+        tmp.width = frame.r*2; tmp.height = frame.r*2;
+        const tctx = tmp.getContext('2d');
+        // cover-style scaling
+        const ratio = Math.max(tmp.width/userImg.width, tmp.height/userImg.height);
+        const w = userImg.width * ratio; const h = userImg.height * ratio;
+        const sx = (tmp.width - w)/2; const sy = (tmp.height - h)/2;
+        tctx.drawImage(userImg, sx, sy, w, h);
+
+        // clip to circle and draw to main canvas
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(frame.x, frame.y, frame.r, 0, Math.PI*2);
+        ctx.closePath();
+        ctx.clip();
+        ctx.drawImage(tmp, frame.x - frame.r, frame.y - frame.r, frame.r*2, frame.r*2);
+        ctx.restore();
+
+        // optional border
+        ctx.beginPath(); ctx.arc(frame.x, frame.y, frame.r, 0, Math.PI*2); ctx.lineWidth=12; ctx.strokeStyle='rgba(0,0,0,0.06)'; ctx.stroke();
+      } else {
+        // draw dashed placeholder circle if no user image
+        ctx.beginPath(); ctx.setLineDash([8,6]); ctx.lineWidth=6; ctx.strokeStyle='rgba(0,0,0,0.12)'; ctx.arc(frame.x, frame.y, frame.r,0,Math.PI*2); ctx.stroke(); ctx.setLineDash([]);
+      }
+
+      // small caption under the circle
+      ctx.fillStyle = '#666'; ctx.font='18px sans-serif'; ctx.textAlign='center'; ctx.fillText('Drop/Upload your photo here', outW/2, frame.y + frame.r + 40);
+
+      // return dataURL
+      return canvas.toDataURL('image/png');
+    }
+
+    downloadBtn.addEventListener('click', ()=>{
+      // compose and download
+      const dataUrl = drawPosterToCanvas();
+      const a = document.createElement('a');
+      a.href = dataUrl; a.download = 'dinner2025_poster.png';
+      document.body.appendChild(a); a.click(); a.remove();
+    });
+
+    resetBtn.addEventListener('click', ()=>{
+      userImg = null;
+      const prev = document.getElementById('userPreview'); if(prev) prev.remove();
+    });
+
+    // For convenience: allow clicking the preview area to trigger file input
+    posterPreview.addEventListener('click', ()=>{ fileInput.click(); });
+  </script>
+</body>
+</html>
